@@ -13,6 +13,9 @@ from bikenetlib.utils import (
     add_trip_data_to_net,
     get_principal_bearing,
     weight_distances,
+    route_nodepairs,
+    nodelist_to_edgetuples,
+    node_to_edge_attributes
 )
 
 
@@ -430,3 +433,105 @@ def turin_d_trips():
 def test_weight_distances(turin_B, turin_d_points, turin_d_trips):
     assert turin_d_points == weight_distances(turin_B, "num_points")
     assert turin_d_trips == weight_distances(turin_B, "num_trips")
+
+@pytest.fixture
+def graph():
+    G = nx.Graph()
+    G.add_weighted_edges_from([(1, 2, 1), (2, 3, 2), (3, 4, 3), (1, 4, 10)])
+
+    return G
+
+@pytest.fixture
+def edges():
+    index = pd.MultiIndex.from_tuples([(1, 2), (2, 3), (3, 4), (1, 4)],names=["u", "v"])
+    gdf = gpd.GeoDataFrame({"geometry": [LineString([(0, 0), (1, 0)]),LineString([(1, 0), (2, 0)]),LineString([(2, 0), (3, 0)]),LineString([(0, 0), (3, 0)])]},index=index,crs="EPSG:32632")
+    return gdf
+
+
+@pytest.fixture
+def nodepairs():
+    df = pd.DataFrame({"source": [1, 1, 2], "target": [4, 3, 4]})
+    return df
+
+def test_route_nodepairs(graph, edges, nodepairs):
+    # Test shortest paths and path edges
+    result = route_nodepairs(nodepairs, edges, graph)
+    assert result["path_nodes"].tolist() == [[1, 2, 3, 4], [1, 2, 3], [2, 3, 4]]
+    assert result["path_edges"].tolist() == [[(1, 2), (2, 3), (3, 4)],[(1, 2), (2, 3)],[(2, 3), (3, 4)]]
+
+    # Test returned DataFrame
+    assert isinstance(result, pd.DataFrame)
+    assert "source" in result.columns
+    assert "target" in result.columns
+    assert "path_nodes" in result.columns
+    assert "path_edges" in result.columns
+    assert len(result) == len(nodepairs)
+
+    # Test custom weight
+    graph[1][4]["distance"] = 1
+    graph[1][2]["distance"] = 10
+    graph[2][3]["distance"] = 10
+    graph[3][4]["distance"] = 10
+
+    result = route_nodepairs(nodepairs, edges, graph, weight="distance")
+    assert result["path_nodes"].iloc[0] == [1, 4]
+
+    # Test disconnected nodes
+    disconnected_graph = graph.copy()
+    disconnected_graph.remove_edge(1, 4)
+    disconnected_graph.remove_edge(2, 3)
+    disconnected_graph.remove_edge(3, 4)
+
+    disconnected_pairs = pd.DataFrame({"source": [1],"target": [4]})
+    with pytest.raises(nx.NetworkXNoPath):
+        route_nodepairs(disconnected_pairs, edges, disconnected_graph)
+
+
+def test_nodelist_to_edgetuples(edges):
+    # Test forward edge direction
+    result = nodelist_to_edgetuples(edges, [1, 2, 3, 4])
+    assert result == [(1, 2), (2, 3), (3, 4)]
+
+    # Test reverse edge direction
+    result = nodelist_to_edgetuples(edges, [4, 3, 2, 1])
+    assert result == [(3, 4), (2, 3), (1, 2)]
+
+    # Test mixed edge directions
+    reversed_edges = edges.copy()
+    reversed_edges.index = pd.MultiIndex.from_tuples([(2, 1), (2, 3), (4, 3), (1, 4)],names=["u", "v"])
+    result = nodelist_to_edgetuples(reversed_edges, [1, 2, 3, 4])
+    assert result == [(2, 1), (2, 3), (4, 3)]
+
+
+@pytest.fixture
+def graph_unweighted():
+    G = nx.Graph()
+    G.add_edges_from([(1, 2), (2, 3), (3, 4), (1, 4)])
+
+    return G
+
+@pytest.fixture
+def values_nodes():
+    return {1: 10, 2: 20, 3: 30, 4: 40}
+
+def test_node_to_edge_attributes(graph_unweighted, values_nodes):
+    # Test average node attributes for each edge
+    result = node_to_edge_attributes(values_nodes, graph_unweighted.edges)
+    assert result == {(1, 2): 15, (1, 4): 25, (2, 3): 25, (3, 4): 35}
+
+    # Test that all edges are included
+    assert len(result) == graph_unweighted.number_of_edges()
+
+    # Test with a list of edge tuples instead of an EdgeView
+    edges = [(1, 2), (2, 3)]
+    result = node_to_edge_attributes(values_nodes, edges)
+    assert result == {(1, 2): 15, (2, 3): 25}
+
+    # Test with floating-point node attributes
+    float_values = {1: 1.5, 2: 2.5, 3: 3.5, 4: 4.5}
+    result = node_to_edge_attributes(float_values, graph_unweighted.edges)
+    assert result == {(1, 2): 2.0, (1, 4): 3.0, (2, 3): 3.0, (3, 4): 4.0}
+
+    # Test with empty edges
+    result = node_to_edge_attributes(values_nodes, [])
+    assert result == {}
