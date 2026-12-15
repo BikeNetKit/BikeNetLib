@@ -444,22 +444,18 @@ def graph():
 @pytest.fixture
 def edges():
     index = pd.MultiIndex.from_tuples([(1, 2), (2, 3), (3, 4), (1, 4)],names=["u", "v"])
-
     gdf = gpd.GeoDataFrame({"geometry": [LineString([(0, 0), (1, 0)]),LineString([(1, 0), (2, 0)]),LineString([(2, 0), (3, 0)]),LineString([(0, 0), (3, 0)])]},index=index,crs="EPSG:32632")
     return gdf
 
 
 @pytest.fixture
 def nodepairs():
-
     df = pd.DataFrame({"source": [1, 1, 2], "target": [4, 3, 4]})
     return df
 
-def test_route_nodepairs(graph, edges):
+def test_route_nodepairs(graph, edges, nodepairs):
     # Test shortest paths and path edges
-    nodepairs = pd.DataFrame({"source": [1, 1, 2], "target": [4, 3, 4]})
-
-    result = route_nodepairs(nodepairs.copy(), edges, graph)
+    result = route_nodepairs(nodepairs, edges, graph)
     assert result["path_nodes"].tolist() == [[1, 2, 3, 4], [1, 2, 3], [2, 3, 4]]
     assert result["path_edges"].tolist() == [[(1, 2), (2, 3), (3, 4)],[(1, 2), (2, 3)],[(2, 3), (3, 4)]]
 
@@ -477,7 +473,7 @@ def test_route_nodepairs(graph, edges):
     graph[2][3]["distance"] = 10
     graph[3][4]["distance"] = 10
 
-    result = route_nodepairs(nodepairs.copy(), edges, graph, weight="distance")
+    result = route_nodepairs(nodepairs, edges, graph, weight="distance")
     assert result["path_nodes"].iloc[0] == [1, 4]
 
     # Test disconnected nodes
