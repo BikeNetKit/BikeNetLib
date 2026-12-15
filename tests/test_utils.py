@@ -13,6 +13,7 @@ from bikenetlib.utils import (
     add_trip_data_to_net,
     get_principal_bearing,
     weight_distances,
+    route_nodepairs,
 )
 
 
@@ -430,3 +431,67 @@ def turin_d_trips():
 def test_weight_distances(turin_B, turin_d_points, turin_d_trips):
     assert turin_d_points == weight_distances(turin_B, "num_points")
     assert turin_d_trips == weight_distances(turin_B, "num_trips")
+
+@pytest.fixture
+def graph():
+    G = nx.Graph()
+    G.add_weighted_edges_from([(1, 2, 1), (2, 3, 2), (3, 4, 3), (1, 4, 10)])
+
+    return G
+
+@pytest.fixture
+def edges():
+    index = pd.MultiIndex.from_tuples([(1, 2), (2, 3), (3, 4), (1, 4)],names=["u", "v"])
+
+    gdf = gpd.GeoDataFrame({"geometry": [LineString([(0, 0), (1, 0)]),LineString([(1, 0), (2, 0)]),LineString([(2, 0), (3, 0)]),LineString([(0, 0), (3, 0)])]},index=index,crs="EPSG:32632")
+    return gdf
+
+
+@pytest.fixture
+def nodepairs():
+    return pd.DataFrame({
+        "source": [1, 1, 2],
+        "target": [4, 3, 4],
+    })
+
+def test_route_nodepairs(graph, edges):
+    # Test shortest paths and path edges
+    nodepairs = pd.DataFrame({"source": [1, 1, 2], "target": [4, 3, 4]})
+
+    result = route_nodepairs(nodepairs.copy(), edges, graph)
+    assert result["path_nodes"].tolist() == [[1, 2, 3, 4], [1, 2, 3], [2, 3, 4]]
+    assert result["path_edges"].tolist() == [[(1, 2), (2, 3), (3, 4)],[(1, 2), (2, 3)],[(2, 3), (3, 4)]]
+
+    # Test returned DataFrame
+    assert isinstance(result, pd.DataFrame)
+    assert "source" in result.columns
+    assert "target" in result.columns
+    assert "path_nodes" in result.columns
+    assert "path_edges" in result.columns
+    assert len(result) == len(nodepairs)
+
+    # Test custom weight
+    graph[1][4]["distance"] = 1
+    graph[1][2]["distance"] = 10
+    graph[2][3]["distance"] = 10
+    graph[3][4]["distance"] = 10
+
+    result = route_nodepairs(nodepairs.copy(), edges, graph, weight="distance")
+    assert result["path_nodes"].iloc[0] == [1, 4]
+
+    # Test disconnected nodes
+    disconnected_graph = graph.copy()
+    disconnected_graph.remove_edge(1, 4)
+    disconnected_graph.remove_edge(2, 3)
+    disconnected_graph.remove_edge(3, 4)
+
+    disconnected_pairs = pd.DataFrame({"source": [1],"target": [4]})
+
+    with pytest.raises(nx.NetworkXNoPath):
+        route_nodepairs(disconnected_pairs, edges, disconnected_graph)
+
+    # Test non-existing node
+    missing_pairs = pd.DataFrame({"source": [1],"target": [99]})
+
+    with pytest.raises(nx.NodeNotFound):
+        route_nodepairs(missing_pairs, edges, graph)
