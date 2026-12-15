@@ -451,10 +451,9 @@ def edges():
 
 @pytest.fixture
 def nodepairs():
-    return pd.DataFrame({
-        "source": [1, 1, 2],
-        "target": [4, 3, 4],
-    })
+
+    df = pd.DataFrame({"source": [1, 1, 2], "target": [4, 3, 4]})
+    return df
 
 def test_route_nodepairs(graph, edges):
     # Test shortest paths and path edges
